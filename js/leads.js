@@ -141,7 +141,8 @@ function isTestAccountName(name){ return TEST_ACCOUNT_NAMES.includes(name); }
 // with "Unassigned" available. Test accounts are only included while the
 // viewer IS Founder/Admin.
 function assignableSalesUserNames(){
-  const eligible = DB.all('users').filter(u=> u.role==='founder_admin' || /sales/i.test(u.role));
+  // Deactivated (inactive) staff are never offered for NEW assignments (an existing assignment to them still displays: see assignedSalesFieldHtml's currentValue).
+  const eligible = DB.all('users').filter(u=> u.status!=='inactive' && (u.role==='founder_admin' || /sales/i.test(u.role)));
   const visible = eligible.filter(u=> isFounder() || !isTestAccountName(u.name));
   const names = [...new Set(visible.map(u=>u.name))].sort();
   return ['Unassigned', ...names];
