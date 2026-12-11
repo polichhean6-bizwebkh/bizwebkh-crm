@@ -1100,6 +1100,9 @@ function productionRedirectToForApp(){
   return window.location.origin + '/login/index.html';      // the origin this page is served from
 }
 
+// Same shape the server enforces: something@domain.tld, no spaces.
+const INVITE_EMAIL_RE = /^[^\s@<>()",;:\\\[\]]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$/;
+
 function openInviteStaffModal(){
   const html = `
     <div class="modal-head"><h3>Invite Staff</h3><button class="modal-close" id="invClose">&times;</button></div>
@@ -1116,6 +1119,7 @@ function openInviteStaffModal(){
       <div class="form-field">
         <label for="invRole">Role</label>
         <select id="invRole" class="sel" style="width:100%">
+          <option value="">Select role</option>
           ${STAFF_ROLE_OPTIONS.map(r=>`<option value="${r}">${ROLE_LABELS[r]}</option>`).join('')}
         </select>
       </div>
@@ -1128,23 +1132,32 @@ function openInviteStaffModal(){
   openModal(html, { onMount:(overlay)=>{
     overlay.querySelector('#invClose').onclick = closeModal;
     overlay.querySelector('#invCancel').onclick = closeModal;
-    overlay.querySelector('#invRole').value = 'sales_rep';
+    // No role is preselected: the person inviting must choose one (the roles look alike but grant different permissions).
+    overlay.querySelector('#invRole').value = '';
     overlay.querySelector('#invSend').onclick = async ()=>{
       const fullName = overlay.querySelector('#invName').value.trim();
       const email = overlay.querySelector('#invEmail').value.trim();
       const role = overlay.querySelector('#invRole').value;
       const errEl = overlay.querySelector('#invError');
       errEl.innerHTML = '';
-      if(!fullName || !email){
-        errEl.innerHTML = `<div class="login-error">Full name and email are required.</div>`;
-        return;
-      }
+      const fail = msg=>{ errEl.innerHTML = `<div class="login-error">${escapeHtml(msg)}</div>`; };
+      if(!fullName || !email){ fail('Full name and email are required.'); return; }
+      if(!INVITE_EMAIL_RE.test(email)){ fail('Enter a valid email address.'); return; }
+      if(!role){ fail('Select a role.'); return; }
       const btn = overlay.querySelector('#invSend');
+      if(btn.disabled) return;      // one submission at a time
       btn.disabled = true; btn.textContent = 'Sending…';
       try{
-        await callStaffManage('invite', { fullName, email, role });
-        closeModal();
-        toast(`Invitation sent to ${fullName}.`, 'success');
+        const out = await callStaffManage('invite', { fullName, email, role });
+        // The account and the e-mail are two different results: say "sent" only when the server confirms the e-mail request.
+        if(out && out.emailSent === true){
+          closeModal();
+          toast('Staff account created and invitation email sent.', 'success');
+        } else {
+          overlay.querySelector('.modal-body').innerHTML = `<div class="login-error" id="invEmailWarning">Staff account created, but the invitation email could not be sent. Use Resend Invitation.</div>`;
+          overlay.querySelector('.modal-foot').innerHTML = `<button class="btn btn-primary" id="invDone">Close</button>`;
+          overlay.querySelector('#invDone').onclick = closeModal;
+        }
         await reloadUsersTabAfterChange();
       }catch(err){
         console.error('invite failed', err);
